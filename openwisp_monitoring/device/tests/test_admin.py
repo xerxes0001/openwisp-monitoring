@@ -634,6 +634,52 @@ class TestAdmin(
         self.assertEqual(c.name, "Ping Check")
         self.assertEqual(c.content_object, d)
 
+    def test_check_inline_duplicate_name(self):
+        device = self._create_device()
+        existing_check = Check(
+            check_type=CHECK_CLASSES[0][0], content_object=device, params={}
+        )
+        existing_check.full_clean()
+        existing_check.save()
+        url = reverse(f"admin:{self.config_app_label}_device_change", args=[device.pk])
+        prefix = f"{check_model_name}-content_type-object_id"
+        metric_prefix = f"{metric_model_name}-content_type-object_id"
+        data = {
+            **self._device_params,
+            "name": device.name,
+            "organization": str(device.organization.id),
+            "mac_address": device.mac_address,
+            "key": device.key,
+            "_save": "Save",
+            f"{prefix}-TOTAL_FORMS": "1",
+            f"{prefix}-INITIAL_FORMS": "0",
+            f"{prefix}-MIN_NUM_FORMS": "0",
+            f"{prefix}-MAX_NUM_FORMS": "1000",
+            f"{prefix}-0-check_type": CHECK_CLASSES[0][0],
+            f"{prefix}-0-is_active": "on",
+            f"{metric_prefix}-TOTAL_FORMS": "0",
+            f"{metric_prefix}-INITIAL_FORMS": "0",
+            f"{metric_prefix}-MIN_NUM_FORMS": "0",
+            f"{metric_prefix}-MAX_NUM_FORMS": "1000",
+        }
+        expected_error = (
+            "Check with this Name, Object id and Content type already exists."
+        )
+        with self.subTest("Duplicate of existing check"):
+            response = self.client.post(url, data)
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(Check.objects.count(), 1)
+            self.assertContains(response, expected_error)
+        with self.subTest("Duplicate checks in the same submission"):
+            existing_check.delete()
+            data[f"{prefix}-TOTAL_FORMS"] = "2"
+            data[f"{prefix}-1-check_type"] = CHECK_CLASSES[0][0]
+            data[f"{prefix}-1-is_active"] = "on"
+            response = self.client.post(url, data)
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(Check.objects.count(), 0)
+            self.assertContains(response, expected_error)
+
     def test_health_checks_list(self):
         dd = self.create_test_data()
         url = reverse(f"admin:{self.config_app_label}_device_change", args=[dd.pk])

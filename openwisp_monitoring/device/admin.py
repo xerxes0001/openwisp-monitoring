@@ -66,6 +66,36 @@ class CheckInlineFormSet(BaseGenericInlineFormSet):
                 setattr(obj, self.ct_fk_field.get_attname(), self.instance.pk)
         super().full_clean()
 
+    def validate_unique(self):
+        super().validate_unique()
+        seen = set()
+        for form in self.forms:
+            if (
+                not form.is_valid()
+                or not form.cleaned_data
+                or (self.can_delete and self._should_delete_form(form))
+            ):
+                continue
+            instance = form.instance
+            unique_check = instance._meta.unique_together[0]
+            key = (instance.name, instance.object_id, instance.content_type_id)
+            duplicate = key in seen
+            seen.add(key)
+            if not duplicate:
+                queryset = instance.__class__._default_manager.filter(
+                    name=instance.name,
+                    object_id=instance.object_id,
+                    content_type_id=instance.content_type_id,
+                )
+                if instance.pk:
+                    queryset = queryset.exclude(pk=instance.pk)
+                duplicate = queryset.exists()
+            if duplicate:
+                form.add_error(
+                    None,
+                    instance.unique_error_message(instance.__class__, unique_check),
+                )
+
 
 class InlinePermissionMixin:
     """
